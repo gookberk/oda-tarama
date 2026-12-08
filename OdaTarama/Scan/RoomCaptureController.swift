@@ -70,6 +70,7 @@ final class RoomCaptureController: ObservableObject {
 /// RoomPlan's ObjC delegates inherit NSCoding via iOS 18.5 `NSObject.h`
 /// `initWithCoder:`. Keep that NSObject off the SwiftUI model; Xcode 16.4
 /// otherwise fails with "type does not conform to protocol 'NSCoding'".
+@objc(OTRoomCaptureBridge)
 private final class RoomCaptureBridge: NSObject, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
     var onShouldPresentError: (@MainActor () -> Void)?
     var onDidPresent: (@MainActor (CapturedRoom, Error?) -> Void)?
