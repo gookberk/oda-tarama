@@ -1,0 +1,99 @@
+name: Build unsigned IPA
+
+# Unsigned Payload zip for Sideloadly; no Apple certificates required.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: Archive unsigned IPA
+    # macos-14 retired 2 Nov 2026. macos-15 (arm64) queued 15m then
+    # "job was not acquired by Runner of type hosted" due to arm64 capacity.
+    # Intel macos-15 still cross-compiles iphoneos arm64 for Sideloadly.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          ls /Applications | grep -i xcode || true
+          XCODE=$(ls -d /Applications/Xcode_16*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "${XCODE}" ] || [ ! -d "${XCODE}" ]; then
+            echo "No Xcode app found under /Applications"
+            ls /Applications
+            exit 1
+          fi
+          sudo xcode-select -s "${XCODE}"
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Archive (unsigned) and package IPA
+        env:
+          NSUnbufferedIO: YES
+        run: |
+          set -euo pipefail
+
+          ARCHIVE_PATH="${RUNNER_TEMP}/OdaTarama.xcarchive"
+          APP=""
+
+          if xcodebuild \
+            -project OdaTarama.xcodeproj \
+            -scheme OdaTarama \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "${ARCHIVE_PATH}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            VALIDATE_PRODUCT=NO \
+            archive
+          then
+            APP="${ARCHIVE_PATH}/Products/Applications/OdaTarama.app"
+          else
+            echo "xcodebuild archive failed; falling back to unsigned iphoneos build"
+            xcodebuild \
+              -project OdaTarama.xcodeproj \
+              -scheme OdaTarama \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM="" \
+              VALIDATE_PRODUCT=NO \
+              build
+            APP="$(find "${RUNNER_TEMP}/DerivedData" -name 'OdaTarama.app' -path '*/Release-iphoneos/*' | head -n 1)"
+          fi
+
+          if [ -z "${APP}" ] || [ ! -d "${APP}" ]; then
+            echo "Built OdaTarama.app not found"
+            find "${RUNNER_TEMP}" -name '*.app' -o -name '*.xcarchive' | head -n 50
+            exit 1
+          fi
+
+          echo "Packaging ${APP}"
+          STAGE="${RUNNER_TEMP}/ipa-stage"
+          rm -rf "${STAGE}"
+          mkdir -p "${STAGE}/Payload"
+          cp -R "${APP}" "${STAGE}/Payload/"
+          (cd "${STAGE}" && zip -qry "${GITHUB_WORKSPACE}/oda-tarama.ipa" Payload)
+          ls -lh oda-tarama.ipa
+          unzip -l oda-tarama.ipa | head -n 40
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oda-tarama.ipa
+          path: oda-tarama.ipa
+          if-no-files-found: error
