@@ -3,7 +3,11 @@ import Foundation
 import RoomPlan
 import SwiftUI
 
-@MainActor
+// Not @MainActor: Xcode 16.4 / iOS 18.5 SDK imports NSObject.init(coder:) as
+// NSCoding, and a MainActor-isolated NSObject subclass then fails
+// RoomCaptureViewDelegate with "does not conform to protocol 'NSCoding'".
+// Published state is still updated on the main actor from SwiftUI and from
+// the nonisolated RoomPlan callbacks below.
 final class RoomCaptureController: NSObject, ObservableObject {
     let captureView = RoomCaptureView(frame: .zero)
 
